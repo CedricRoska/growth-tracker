@@ -4,7 +4,9 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTransition } from "react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { PERIODS } from "@/lib/periods";
+import { X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { PERIODS, formatSelection, parseDayKey } from "@/lib/periods";
 import { cn } from "@/lib/utils";
 
 type Creator = { id: string; name: string };
@@ -51,10 +53,24 @@ export function Filters({ creators = [], showOwnership = true, showPlatform = tr
     const next = new URLSearchParams(sp.toString());
     if (!value || value === "all") next.delete(key);
     else next.set(key, value);
+    // Changer la fenetre retire la selection de jour (elle pourrait sortir de la fenetre).
+    if (key === "days") {
+      next.delete("from");
+      next.delete("to");
+    }
+    startTransition(() => router.replace(`${pathname}?${next.toString()}`, { scroll: false }));
+  };
+  const clearSelection = () => {
+    const next = new URLSearchParams(sp.toString());
+    next.delete("from");
+    next.delete("to");
     startTransition(() => router.replace(`${pathname}?${next.toString()}`, { scroll: false }));
   };
 
   const days = sp.get("days") ?? "7";
+  const from = sp.get("from");
+  const to = sp.get("to") ?? from;
+  const selection = from && parseDayKey(from) ? { from, to: to && parseDayKey(to) ? to : from } : null;
   const creatorItems: Item[] = [{ value: "all", label: "Tous les créateurs" }, ...creators.map((c) => ({ value: c.id, label: c.name }))];
 
   return (
@@ -68,6 +84,12 @@ export function Filters({ creators = [], showOwnership = true, showPlatform = tr
           ))}
         </TabsList>
       </Tabs>
+      {selection && (
+        <Button variant="secondary" size="sm" onClick={clearSelection} title="Retirer le filtre de jour" className="gap-1 pr-1.5">
+          {formatSelection(selection, Number(days))}
+          <X className="size-3.5" />
+        </Button>
+      )}
 
       {showPlatform && <FilterSelect items={PLATFORM_ITEMS} value={sp.get("platform") ?? "all"} onChange={(v) => set("platform", v)} width="w-[170px]" />}
       {showOwnership && <FilterSelect items={OWNERSHIP_ITEMS} value={sp.get("ownership") ?? "all"} onChange={(v) => set("ownership", v)} width="w-[170px]" />}

@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatCompact } from "@/lib/format";
-import { getCreators, getCreatorsLeaderboard, getWorkspace, parseFilters, type SearchParams } from "@/lib/queries";
+import { boundsOf, getCreators, getCreatorsLeaderboard, getWorkspace, parseFilters, type SearchParams } from "@/lib/queries";
 
 export const metadata = { title: "Créateurs" };
 
@@ -32,7 +32,7 @@ export default async function CreatorsPage({ searchParams }: { searchParams: Pro
         <Card className="xl:col-span-2">
           <CardHeader>
             <CardTitle>Classement</CardTitle>
-            <CardDescription>Vues gagnées sur {filters.days} jours, tous comptes confondus. Les comptes internes sont regroupés sous « {workspace.name} ».</CardDescription>
+            <CardDescription>Vues gagnées {boundsOf(filters).label}, tous comptes confondus. Les comptes internes sont regroupés sous « {workspace.name} ».</CardDescription>
           </CardHeader>
           <CardContent className="px-0">
             {leaderboard.length === 0 ? (

@@ -114,14 +114,17 @@ export function sumBy(segments: Segment[], key: "postId" | "accountId", from: nu
   return out;
 }
 
-/** Série journalière sur [start, start + days). Chaque point = gains du jour. */
-export function dailySeries(segments: Segment[], start: number, days: number): { date: string; views: number; likes: number }[] {
+/**
+ * Série journalière : un point par début de jour fourni (minuit local), gains entre ce début
+ * et le début du jour suivant. `keyOf` donne la clé affichée (YYYY-MM-DD local).
+ */
+export function dailySeries(segments: Segment[], dayStarts: number[], keyOf: (t: number) => string): { date: string; views: number; likes: number }[] {
   const series = [];
-  for (let i = 0; i < days; i++) {
-    const from = start + i * DAY;
-    const to = from + DAY;
+  for (let i = 0; i < dayStarts.length; i++) {
+    const from = dayStarts[i];
+    const to = dayStarts[i + 1] ?? from + DAY;
     const m = sumSegments(segments, from, to);
-    series.push({ date: new Date(to).toISOString().slice(0, 10), views: Math.round(m.views), likes: Math.round(m.likes) });
+    series.push({ date: keyOf(from), views: Math.round(m.views), likes: Math.round(m.likes) });
   }
   return series;
 }

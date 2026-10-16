@@ -68,25 +68,25 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
         </Card>
 
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <KpiCard title={`Vues gagnées sur ${days} j`} value={overview.views} previous={overview.viewsPrev} hint={overview.syncsInPeriod < 2 ? "rafraîchis au moins 2 fois sur la période pour affiner" : `${overview.viewsPrev ? "vs période précédente" : "pas encore de période précédente"} · ${formatCompact(overview.totalViews)} au total`} />
-          <KpiCard title={`Likes gagnés sur ${days} j`} value={overview.likes} previous={overview.likesPrev} hint={`${overview.likesPrev ? "vs période précédente" : "pas encore de période précédente"} · ${formatCompact(overview.totalLikes)} au total`} />
+          <KpiCard title={`Vues gagnées ${overview.label}`} value={overview.views} previous={overview.viewsPrev} hint={overview.syncsInPeriod < 2 ? "rafraîchis au moins 2 fois sur la période pour affiner" : `${overview.viewsPrev ? "vs période précédente" : "pas encore de période précédente"} · ${formatCompact(overview.totalViews)} au total`} />
+          <KpiCard title={`Likes gagnés ${overview.label}`} value={overview.likes} previous={overview.likesPrev} hint={`${overview.likesPrev ? "vs période précédente" : "pas encore de période précédente"} · ${formatCompact(overview.totalLikes)} au total`} />
           <KpiCard
-            title={`Followers gagnés sur ${days} j`}
+            title={`Followers gagnés ${overview.label}`}
             value={overview.followersGained ?? 0}
             previous={overview.followersGainedPrev ?? undefined}
             format={(n: number) => `${n > 0 ? "+" : ""}${formatCompact(n)}`}
             hint={`${formatCompact(overview.followers)} au total`}
           />
-          <KpiCard title={`Posts publiés sur ${days} j`} value={overview.postsPublished} previous={overview.postsPublishedPrev} format={formatNumber} hint={`vs période précédente · ${overview.totalPosts} posts suivis`} />
+          <KpiCard title={`Posts publiés ${overview.label}`} value={overview.postsPublished} previous={overview.postsPublishedPrev} format={formatNumber} hint={`vs période précédente · ${overview.totalPosts} posts suivis`} />
         </div>
 
         <Card>
           <CardHeader>
             <CardTitle>Vues gagnées par jour</CardTitle>
-            <CardDescription>Vues reçues chaque jour par l’ensemble des posts du compte.</CardDescription>
+            <CardDescription>Vues reçues chaque jour par l’ensemble des posts du compte. Clique sur un jour pour filtrer la page.</CardDescription>
           </CardHeader>
           <CardContent>
-            <ViewsChart data={overview.series} />
+            <ViewsChart data={overview.series} selection={overview.selection} />
           </CardContent>
         </Card>
 

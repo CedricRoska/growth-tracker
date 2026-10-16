@@ -5,7 +5,7 @@ import { SortSelect } from "@/components/dashboard/sort-select";
 import { LastSync } from "@/components/layout/last-sync";
 import { PageHeader } from "@/components/layout/page-header";
 import { Card, CardContent } from "@/components/ui/card";
-import { getCreators, getTopPosts, parseFilters, type PostSort, type SearchParams } from "@/lib/queries";
+import { boundsOf, getCreators, getTopPosts, parseFilters, type PostSort, type SearchParams } from "@/lib/queries";
 
 export const metadata = { title: "Posts" };
 
@@ -21,7 +21,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
 
   return (
     <>
-      <PageHeader title="Posts" description={`Publiés sur les ${filters.days} derniers jours`}>
+      <PageHeader title="Posts" description={`Vues gagnées ${boundsOf(filters).label}`}>
         <Filters creators={creators} />
         <SortSelect />
         <LastSync workspaceId={workspaceId} />

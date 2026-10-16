@@ -1,13 +1,16 @@
 import { prisma } from "@/lib/prisma";
 import { Prisma, type Ownership, type Platform } from "@/generated/prisma/client";
-import { PERIODS, type Period, type SeriesPoint } from "@/lib/periods";
+import { PERIODS, computeBounds, dayKey, parseDayKey, type Bounds, type Period, type Selection, type SeriesPoint } from "@/lib/periods";
 import { buildSegments, dailySeries, roundMetrics, sumBy, sumSegments, ZERO, type Metrics, type Segment, type SnapshotRow } from "@/lib/accrual";
 
-export { PERIODS, type Period, type SeriesPoint };
+export { PERIODS, type Period, type SeriesPoint, type Selection, type Bounds };
 
 export type Filters = {
   workspaceId: string;
   days: Period;
+  /** Sélection d'un jour ou d'une plage (clés YYYY-MM-DD, heure de Paris), depuis le graphique. */
+  from?: string;
+  to?: string;
   platform?: Platform;
   ownership?: Ownership;
   creatorId?: string;
@@ -24,13 +27,22 @@ export function parseFilters(workspaceId: string, sp: SearchParams): Filters {
   const days = (PERIODS.includes(daysRaw as Period) ? daysRaw : 7) as Period;
   const platform = one("platform");
   const ownership = one("ownership");
+  const from = parseDayKey(one("from")) ? one("from") : undefined;
+  const to = parseDayKey(one("to")) ? one("to") : from;
   return {
     workspaceId,
     days,
+    from,
+    to,
     platform: platform === "TIKTOK" || platform === "INSTAGRAM" ? platform : undefined,
     ownership: ownership === "OWNED" || ownership === "CREATOR" ? ownership : undefined,
     creatorId: one("creator") || undefined,
   };
+}
+
+/** Bornes de calcul (plage sélectionnée ou `days` derniers jours) et fenêtre du graphique. */
+export function boundsOf(f: Filters): Bounds {
+  return computeBounds(f.days, f.from, f.to);
 }
 
 function accountWhere(f: Filters): Prisma.AccountWhereInput {
@@ -142,6 +154,10 @@ function sumMap(m: Map<string, number>) {
  */
 export type Overview = {
   period: Period;
+  /** « sur 7 j », « le 7 oct. », « du 5 au 7 oct. » */
+  label: string;
+  selection: Selection | null;
+  lengthDays: number;
   views: number;
   viewsPrev: number;
   likes: number;
@@ -162,14 +178,14 @@ export type Overview = {
 };
 
 export async function getOverview(f: Filters): Promise<Overview> {
-  const now = new Date();
-  const start = new Date(now.getTime() - f.days * DAY);
-  const prevStart = new Date(start.getTime() - f.days * DAY);
+  const b = boundsOf(f);
+  const { start, end: now, prevStart } = b;
   const where = accountWhere(f);
+  const since = new Date(Math.min(prevStart.getTime(), b.windowStart.getTime()) - DAY);
 
   const [loaded, postsPublished, postsPublishedPrev, followerSnaps, accountsList, totals] = await Promise.all([
-    loadSegments(f, prevStart, start),
-    prisma.post.count({ where: { account: where, publishedAt: { gte: start } } }),
+    loadSegments(f, since, start),
+    prisma.post.count({ where: { account: where, publishedAt: { gte: start, lt: now } } }),
     prisma.post.count({ where: { account: where, publishedAt: { gte: prevStart, lt: start } } }),
     prisma.accountSnapshot.findMany({ where: { account: where }, orderBy: { capturedAt: "asc" }, select: { accountId: true, capturedAt: true, followers: true } }),
     prisma.account.findMany({ where, select: { id: true, followers: true } }),
@@ -180,16 +196,26 @@ export async function getOverview(f: Filters): Promise<Overview> {
   const prev = roundMetrics(sumSegments(loaded.segments, prevStart.getTime(), start.getTime()));
   const followers = accountsList.reduce((s, a) => s + a.followers, 0);
   const atStart = followersAt(followerSnaps, start);
+  const atEnd = followersAt(followerSnaps, now);
   const atPrevStart = followersAt(followerSnaps, prevStart);
   const hasHistory = followerSnaps.length > 0;
-  const followersGained = hasHistory ? followers - sumMap(atStart) : null;
+  // Borné à la fin de la plage : pour une journée passée, on ne compte pas jusqu'à aujourd'hui.
+  const followersGained = hasHistory ? sumMap(atEnd) - sumMap(atStart) : null;
   // Période précédente : comptes déjà suivis avant son début uniquement, sinon la comparaison n'a pas de sens.
   const trackedBefore = followerSnaps.filter((s) => s.capturedAt.getTime() <= prevStart.getTime()).length > 0;
   const followersGainedPrev = trackedBefore ? sumMap(atStart) - sumMap(atPrevStart) : null;
-  const series = dailySeries(loaded.segments, start.getTime(), f.days).map((p) => ({ ...p, followers }));
+  const sel = b.selection;
+  const series = dailySeries(loaded.segments, b.dayStarts, (t) => dayKey(new Date(t))).map((p) => ({
+    ...p,
+    followers,
+    selected: sel ? p.date >= sel.from && p.date <= sel.to : false,
+  }));
 
   return {
     period: f.days,
+    label: b.label,
+    selection: sel,
+    lengthDays: b.lengthDays,
     views: cur.views,
     viewsPrev: prev.views,
     likes: cur.likes,
@@ -239,24 +265,25 @@ export type AccountRow = {
 };
 
 export async function getAccountsLeaderboard(f: Filters): Promise<AccountRow[]> {
-  const now = new Date();
-  const start = new Date(now.getTime() - f.days * DAY);
+  const { start, end: now } = boundsOf(f);
   const where = accountWhere(f);
   const [accounts, loaded, followerSnaps, postCounts, totals] = await Promise.all([
     prisma.account.findMany({ where, include: { creator: { select: { id: true, name: true } } }, orderBy: { createdAt: "asc" } }),
     loadSegments(f, new Date(start.getTime() - DAY), start),
     prisma.accountSnapshot.findMany({ where: { account: where }, orderBy: { capturedAt: "asc" }, select: { accountId: true, capturedAt: true, followers: true } }),
-    prisma.post.groupBy({ by: ["accountId"], where: { account: where, publishedAt: { gte: start } }, _count: { _all: true } }),
+    prisma.post.groupBy({ by: ["accountId"], where: { account: where, publishedAt: { gte: start, lt: now } }, _count: { _all: true } }),
     prisma.post.groupBy({ by: ["accountId"], where: { account: where }, _sum: { views: true, likes: true }, _count: { _all: true } }),
   ]);
   const gained = sumBy(loaded.segments, "accountId", start.getTime(), now.getTime());
   const base = followersAt(followerSnaps, start);
+  const atEnd = followersAt(followerSnaps, now);
   const counts = new Map(postCounts.map((c) => [c.accountId, c._count._all]));
   const totalsBy = new Map(totals.map((c) => [c.accountId, c]));
   return accounts
     .map((a) => {
       const g = gained.get(a.id) ?? ZERO;
       const b = base.get(a.id);
+      const e = atEnd.get(a.id) ?? a.followers;
       const t = totalsBy.get(a.id);
       return {
         id: a.id,
@@ -268,7 +295,7 @@ export async function getAccountsLeaderboard(f: Filters): Promise<AccountRow[]> 
         ownership: a.ownership,
         creator: a.creator,
         followers: a.followers,
-        followersGained: b != null ? a.followers - b : null,
+        followersGained: b != null ? e - b : null,
         viewsInPeriod: Math.round(g.views),
         likesInPeriod: Math.round(g.likes),
         postsInPeriod: counts.get(a.id) ?? 0,
@@ -320,8 +347,7 @@ export type PostSort = "views" | "likes" | "engagement" | "recent";
  */
 export async function getTopPosts(f: Filters, opts: { limit?: number; sort?: PostSort } = {}): Promise<PostRow[]> {
   const { limit = 10, sort = "views" } = opts;
-  const now = new Date();
-  const start = new Date(now.getTime() - f.days * DAY);
+  const { start, end: now } = boundsOf(f);
   const [loaded, posts] = await Promise.all([
     loadSegments(f, new Date(start.getTime() - DAY), start),
     prisma.post.findMany({

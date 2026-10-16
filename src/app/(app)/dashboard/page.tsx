@@ -28,30 +28,30 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
 
   return (
     <>
-      <PageHeader title="Dashboard" description={`Performances des ${overview.period} derniers jours`}>
+      <PageHeader title="Dashboard" description={overview.selection ? `Performances ${overview.label}` : `Performances des ${overview.period} derniers jours`}>
         <Filters creators={creators} />
         <LastSync workspaceId={workspaceId} />
       </PageHeader>
 
       <div className="flex flex-col gap-4 p-4 md:p-6">
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <KpiCard title={`Vues gagnées sur ${overview.period} j`} value={overview.views} previous={overview.viewsPrev} hint={overview.syncsInPeriod < 2 ? "rafraîchis au moins 2 fois sur la période pour affiner" : `${overview.viewsPrev ? "vs période précédente" : "pas encore de période précédente"} · ${formatCompact(overview.totalViews)} au total`} />
-          <KpiCard title={`Likes gagnés sur ${overview.period} j`} value={overview.likes} previous={overview.likesPrev} hint={`${overview.likesPrev ? "vs période précédente" : "pas encore de période précédente"} · ${formatCompact(overview.totalLikes)} au total`} />
+          <KpiCard title={`Vues gagnées ${overview.label}`} value={overview.views} previous={overview.viewsPrev} hint={overview.syncsInPeriod < 2 ? "rafraîchis au moins 2 fois sur la période pour affiner" : `${overview.viewsPrev ? "vs période précédente" : "pas encore de période précédente"} · ${formatCompact(overview.totalViews)} au total`} />
+          <KpiCard title={`Likes gagnés ${overview.label}`} value={overview.likes} previous={overview.likesPrev} hint={`${overview.likesPrev ? "vs période précédente" : "pas encore de période précédente"} · ${formatCompact(overview.totalLikes)} au total`} />
           <KpiCard
-            title={`Followers gagnés sur ${overview.period} j`}
+            title={`Followers gagnés ${overview.label}`}
             value={overview.followersGained ?? 0}
             previous={overview.followersGainedPrev ?? undefined}
             format={(n: number) => `${n > 0 ? "+" : ""}${formatCompact(n)}`}
             hint={`${overview.followersGainedPrev == null ? "pas encore de période précédente · " : "vs période précédente · "}${formatCompact(overview.followers)} au total`}
           />
-          <KpiCard title={`Posts publiés sur ${overview.period} j`} value={overview.postsPublished} previous={overview.postsPublishedPrev} format={formatNumber} hint={`vs période précédente · ${overview.accounts} compte${overview.accounts > 1 ? "s" : ""} suivi${overview.accounts > 1 ? "s" : ""}`} />
+          <KpiCard title={`Posts publiés ${overview.label}`} value={overview.postsPublished} previous={overview.postsPublishedPrev} format={formatNumber} hint={`vs période précédente · ${overview.accounts} compte${overview.accounts > 1 ? "s" : ""} suivi${overview.accounts > 1 ? "s" : ""}`} />
         </div>
 
         <Card>
           <Tabs defaultValue="views">
             <CardHeader>
               <CardTitle>Vues gagnées par jour</CardTitle>
-              <CardDescription>Chaque vue est comptée le jour où elle arrive, quel que soit l’âge du post. Répartition estimée entre deux rafraîchissements.</CardDescription>
+              <CardDescription>Chaque vue est comptée le jour où elle arrive, quel que soit l’âge du post. Clique sur un jour pour filtrer toute la page, sur un second pour étendre la plage.</CardDescription>
               <CardAction>
                 <TabsList>
                   <TabsTrigger value="views">Vues</TabsTrigger>
@@ -61,10 +61,10 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
             </CardHeader>
             <CardContent>
               <TabsContent value="views">
-                <ViewsChart data={overview.series} metric="views" />
+                <ViewsChart data={overview.series} metric="views" selection={overview.selection} />
               </TabsContent>
               <TabsContent value="likes">
-                <ViewsChart data={overview.series} metric="likes" />
+                <ViewsChart data={overview.series} metric="likes" selection={overview.selection} />
               </TabsContent>
             </CardContent>
           </Tabs>
