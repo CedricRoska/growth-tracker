@@ -66,16 +66,46 @@ export class ScrapeCreatorsProvider implements SocialProvider {
     if (!apiKey) throw new ProviderError("SCRAPECREATORS_API_KEY manquante");
   }
 
+  /**
+   * Appel API avec relance automatique sur les erreurs temporaires (429, 5xx, réseau) :
+   * ScrapeCreators renvoie par exemple un 503 « Instagram did not return complete post dates,
+   * please retry » non facturé. 3 tentatives espacées de 2 s, 5 s, 10 s.
+   */
   private async request(path: string, params: Record<string, string>): Promise<Json> {
     const url = new URL(path, BASE);
     for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
-    const res = await fetch(url, { headers: { "x-api-key": this.apiKey }, cache: "no-store" });
-    if (!res.ok) {
+    const delays = [2000, 5000, 10000];
+    let lastError: ProviderError | null = null;
+    for (let attempt = 0; attempt <= delays.length; attempt++) {
+      if (attempt > 0) await new Promise((r) => setTimeout(r, delays[attempt - 1]));
+      let res: Response;
+      try {
+        res = await fetch(url, { headers: { "x-api-key": this.apiKey }, cache: "no-store" });
+      } catch (e) {
+        lastError = new ProviderError(`ScrapeCreators injoignable (${e instanceof Error ? e.message : String(e)})`);
+        continue;
+      }
+      if (res.ok) return (await res.json()) as Json;
       const body = await res.text().catch(() => "");
       if (res.status === 402) throw new ProviderError("Plus de crédits ScrapeCreators : recharge ton compte.", 402);
-      throw new ProviderError(`ScrapeCreators ${res.status} sur ${path}: ${body.slice(0, 200)}`, res.status);
+      const transient = res.status === 429 || res.status >= 500;
+      const detail = (() => {
+        try {
+          const j = JSON.parse(body) as Json;
+          return str(j.message, j.error) ?? body;
+        } catch {
+          return body;
+        }
+      })();
+      lastError = new ProviderError(
+        transient
+          ? `Erreur temporaire du fournisseur (${res.status}) : ${detail.slice(0, 160)} — nouvel essai au prochain rafraîchissement.`
+          : `ScrapeCreators ${res.status} sur ${path} : ${detail.slice(0, 200)}`,
+        res.status,
+      );
+      if (!transient) throw lastError;
     }
-    return (await res.json()) as Json;
+    throw lastError ?? new ProviderError("ScrapeCreators : échec inconnu");
   }
 
   async getProfile(platform: Platform, rawHandle: string): Promise<ProfileData> {
