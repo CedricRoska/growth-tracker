@@ -80,7 +80,8 @@ export class ScrapeCreatorsProvider implements SocialProvider {
       if (attempt > 0) await new Promise((r) => setTimeout(r, delays[attempt - 1]));
       let res: Response;
       try {
-        res = await fetch(url, { headers: { "x-api-key": this.apiKey }, cache: "no-store" });
+        // 25 s max par appel : un appel qui pend ne doit pas bloquer tout le rafraîchissement.
+        res = await fetch(url, { headers: { "x-api-key": this.apiKey }, cache: "no-store", signal: AbortSignal.timeout(25_000) });
       } catch (e) {
         lastError = new ProviderError(`ScrapeCreators injoignable (${e instanceof Error ? e.message : String(e)})`);
         continue;

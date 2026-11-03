@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { syncWorkspace } from "@/lib/sync";
 
-export const maxDuration = 300;
+// Vercel Pro (Fluid compute) autorise jusqu a 800 s. 13 comptes en parallele par 4 ≈ 1 a 2 min.
+export const maxDuration = 800;
 export const dynamic = "force-dynamic";
 
 /**
@@ -27,12 +28,15 @@ export async function GET(request: Request) {
   const workspaces = await prisma.workspace.findMany({ select: { id: true, slug: true } });
   const summary = [];
   for (const ws of workspaces) {
-    const { results, requests } = await syncWorkspace(ws.id, "cron", mode);
+    const { results, requests, durationMs, skipped } = await syncWorkspace(ws.id, "cron", mode);
     summary.push({
       workspace: ws.slug,
+      skipped: skipped ?? false,
       synced: results.filter((r) => r.ok).length,
       failed: results.filter((r) => !r.ok).length,
       credits: requests,
+      durationMs,
+      slowest: [...results].sort((a, b) => b.durationMs - a.durationMs).slice(0, 3).map((r) => `${r.accountId}:${Math.round(r.durationMs / 1000)}s`),
       errors: results.filter((r) => !r.ok).map((r) => r.error).slice(0, 5),
     });
   }

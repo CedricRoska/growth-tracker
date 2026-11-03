@@ -84,8 +84,8 @@ export async function syncOneAccount(accountId: string, mode: SyncMode = "quick"
 
 export async function syncAllAccounts(mode: SyncMode = "quick") {
   const { workspaceId } = await requireSession();
-  const { results, requests } = await syncWorkspace(workspaceId, "manual", mode);
+  const { results, requests, skipped } = await syncWorkspace(workspaceId, "manual", mode);
   revalidatePath("/", "layout");
   const failed = results.filter((r) => !r.ok).length;
-  return { requests, synced: results.length - failed, failed };
+  return { requests, synced: results.length - failed, failed, skipped: skipped ?? false };
 }

@@ -32,7 +32,8 @@ export function SyncButton({ accountId, quickDays = 7, deepDays = 30 }: Props) {
           toast.success(`Compte mis à jour (${r.posts} posts, ${r.requests} crédit${r.requests > 1 ? "s" : ""})`);
         } else {
           const r = await syncAllAccounts(mode);
-          if (r.failed) toast.warning(`${r.synced} compte${r.synced > 1 ? "s" : ""} mis à jour, ${r.failed} en erreur (${r.requests} crédits)`);
+          if (r.skipped) toast.info("Un rafraîchissement est déjà en cours, réessaie dans une minute");
+          else if (r.failed) toast.warning(`${r.synced} compte${r.synced > 1 ? "s" : ""} mis à jour, ${r.failed} en erreur (${r.requests} crédits)`);
           else toast.success(`${r.synced} compte${r.synced > 1 ? "s" : ""} mis à jour (${r.requests} crédit${r.requests > 1 ? "s" : ""})`);
         }
       } catch (e) {

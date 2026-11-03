@@ -2,7 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { AVATAR_SIZE, THUMB_SIZE, cacheImage, cacheImages, type CachedImage } from "@/lib/images";
 import { getSocialProvider, normalizeHandle, syncSettings, type PostData, type ProfileData, type SyncMode } from "@/lib/providers";
 
-export type SyncAccountResult = { accountId: string; ok: boolean; posts: number; requests: number; error?: string };
+export type SyncAccountResult = { accountId: string; ok: boolean; posts: number; requests: number; durationMs: number; error?: string };
 export type SyncOptions = { mode?: SyncMode; asOf?: Date };
 
 const PROFILE_MAX_AGE = 24 * 3_600_000;
@@ -16,7 +16,8 @@ const PROFILE_MAX_AGE = 24 * 3_600_000;
  */
 export async function syncAccount(accountId: string, { mode = "quick", asOf }: SyncOptions = {}): Promise<SyncAccountResult> {
   const account = await prisma.account.findUnique({ where: { id: accountId } });
-  if (!account) return { accountId, ok: false, posts: 0, requests: 0, error: "Compte introuvable" };
+  if (!account) return { accountId, ok: false, posts: 0, requests: 0, durationMs: 0, error: "Compte introuvable" };
+  const t0 = Date.now();
 
   const provider = getSocialProvider();
   await prisma.account.update({ where: { id: accountId }, data: { syncStatus: "RUNNING", syncError: null } });
@@ -106,14 +107,14 @@ export async function syncAccount(accountId: string, { mode = "quick", asOf }: S
       { timeout: 60_000 },
     );
 
-    return { accountId, ok: true, posts: result.posts.length, requests };
+    return { accountId, ok: true, posts: result.posts.length, requests, durationMs: Date.now() - t0 };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     await prisma.account.update({
       where: { id: accountId },
       data: { syncStatus: "ERROR", syncError: message.slice(0, 500), lastSyncedAt: new Date() },
     });
-    return { accountId, ok: false, posts: 0, requests: 0, error: message };
+    return { accountId, ok: false, posts: 0, requests: 0, durationMs: Date.now() - t0, error: message };
   }
 }
 
@@ -148,14 +149,47 @@ async function upsertPost(tx: Tx, accountId: string, p: PostData, thumb: CachedI
   await tx.postSnapshot.create({ data: { postId: post.id, capturedAt, ...metrics } });
 }
 
-/** Synchronise tous les comptes actifs d'un workspace, séquentiellement (respect des quotas API). */
-export async function syncWorkspace(workspaceId: string, trigger = "manual", mode: SyncMode = "quick") {
+/** Un run encore marqué RUNNING au-delà de ce délai a été tué (timeout Vercel) : on le clôt. */
+const STALE_RUN_MS = 20 * 60_000;
+
+/** Nombre de comptes synchronisés en parallèle (API externe + téléchargements d'images). */
+const ACCOUNT_CONCURRENCY = 4;
+
+export type SyncWorkspaceResult = {
+  runId: string;
+  results: SyncAccountResult[];
+  requests: number;
+  durationMs: number;
+  /** true si un run était déjà en cours : rien n'a été lancé. */
+  skipped?: boolean;
+};
+
+/**
+ * Synchronise tous les comptes actifs d'un workspace, 4 par 4. Refuse de démarrer si un run
+ * est déjà en cours depuis moins de 20 min (chevauchement cron / bouton) et clôt en erreur les
+ * runs fantômes plus anciens (fonction tuée par un timeout).
+ */
+export async function syncWorkspace(workspaceId: string, trigger = "manual", mode: SyncMode = "quick"): Promise<SyncWorkspaceResult> {
+  const startedAt = Date.now();
+  await prisma.syncRun.updateMany({
+    where: { workspaceId, status: "RUNNING", startedAt: { lt: new Date(startedAt - STALE_RUN_MS) } },
+    data: { status: "ERROR", finishedAt: new Date(), error: "Interrompu (fonction arrêtée avant la fin, probablement un timeout)" },
+  });
+  const inProgress = await prisma.syncRun.findFirst({ where: { workspaceId, status: "RUNNING" }, select: { id: true } });
+  if (inProgress) return { runId: inProgress.id, results: [], requests: 0, durationMs: 0, skipped: true };
+
   const run = await prisma.syncRun.create({ data: { workspaceId, trigger: `${trigger}-${mode}` } });
-  const accounts = await prisma.account.findMany({ where: { workspaceId, isActive: true }, select: { id: true } });
+  const accounts = await prisma.account.findMany({ where: { workspaceId, isActive: true }, select: { id: true }, orderBy: { lastSyncedAt: "asc" } });
+  const queue = [...accounts];
   const results: SyncAccountResult[] = [];
-  for (const a of accounts) {
-    results.push(await syncAccount(a.id, { mode }));
-  }
+  await Promise.all(
+    Array.from({ length: Math.min(ACCOUNT_CONCURRENCY, queue.length) }, async () => {
+      while (queue.length) {
+        const a = queue.shift();
+        if (a) results.push(await syncAccount(a.id, { mode }));
+      }
+    }),
+  );
   const failed = results.filter((r) => !r.ok);
   await prisma.syncRun.update({
     where: { id: run.id },
@@ -167,7 +201,7 @@ export async function syncWorkspace(workspaceId: string, trigger = "manual", mod
       error: failed.length ? failed.map((f) => f.error).join(" | ").slice(0, 1000) : null,
     },
   });
-  return { runId: run.id, results, requests: results.reduce((s, r) => s + r.requests, 0) };
+  return { runId: run.id, results, requests: results.reduce((s, r) => s + r.requests, 0), durationMs: Date.now() - startedAt };
 }
 
 export { normalizeHandle };

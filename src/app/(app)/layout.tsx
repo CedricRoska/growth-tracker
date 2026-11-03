@@ -6,7 +6,7 @@ import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { getWorkspace } from "@/lib/queries";
 
 // Les server actions de rafraîchissement (10 comptes ≈ 1 à 2 min) héritent de cette durée max sur Vercel.
-export const maxDuration = 300;
+export const maxDuration = 800;
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const session = await auth();
