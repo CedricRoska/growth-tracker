@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { AppSidebar } from "@/components/layout/app-sidebar";
 import { DbError } from "@/components/layout/db-error";
+import { StaleBanner } from "@/components/layout/stale-banner";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { getWorkspace } from "@/lib/queries";
 
@@ -26,7 +27,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <SidebarProvider>
       <AppSidebar workspaceName={workspace.name} userEmail={session.user.email ?? ""} />
-      <SidebarInset className="min-w-0">{children}</SidebarInset>
+      <SidebarInset className="min-w-0">
+        <StaleBanner workspaceId={workspaceId} />
+        {children}
+      </SidebarInset>
     </SidebarProvider>
   );
 }
