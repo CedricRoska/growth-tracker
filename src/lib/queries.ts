@@ -429,12 +429,18 @@ export async function getCreatorsLeaderboard(f: Filters, workspaceName: string):
 // Divers
 // ---------------------------------------------------------------------------
 
-export async function getAccountDetail(workspaceId: string, accountId: string, days: Period) {
-  const account = await prisma.account.findFirst({ where: { id: accountId, workspaceId }, include: { creator: true } });
+/**
+ * Détail d'un compte. Reprend les filtres de la page (période, sélection de jour) restreints
+ * à ce compte. Sans sélection : posts du plus récent au plus ancien ; avec une sélection :
+ * posts classés par vues gagnées sur les jours choisis.
+ */
+export async function getAccountDetail(filters: Filters, accountId: string) {
+  const account = await prisma.account.findFirst({ where: { id: accountId, workspaceId: filters.workspaceId }, include: { creator: true } });
   if (!account) return null;
-  const f: Filters = { workspaceId, days, accountId };
-  const [overview, posts] = await Promise.all([getOverview(f), getTopPosts(f, { limit: 60, sort: "recent" })]);
-  return { account, overview, posts };
+  const f: Filters = { ...filters, accountId, platform: undefined, ownership: undefined, creatorId: undefined };
+  const sort: PostSort = f.from ? "views" : "recent";
+  const [overview, posts] = await Promise.all([getOverview(f), getTopPosts(f, { limit: 60, sort })]);
+  return { account, overview, posts, sort };
 }
 
 /** `null` si le workspace n'existe plus (session obsolète, base réinitialisée…). */

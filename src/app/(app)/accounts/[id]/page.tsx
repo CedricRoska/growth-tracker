@@ -19,10 +19,10 @@ import { getAccountDetail, parseFilters, type SearchParams } from "@/lib/queries
 export default async function AccountPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<SearchParams> }) {
   const { workspaceId } = await requireSession();
   const { id } = await params;
-  const { days } = parseFilters(workspaceId, await searchParams);
-  const detail = await getAccountDetail(workspaceId, id, days);
+  const filters = parseFilters(workspaceId, await searchParams);
+  const detail = await getAccountDetail(filters, id);
   if (!detail) notFound();
-  const { account, overview, posts } = detail;
+  const { account, overview, posts, sort } = detail;
 
   return (
     <>
@@ -93,7 +93,7 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
         <Card>
           <CardHeader>
             <CardTitle>Posts</CardTitle>
-            <CardDescription>{posts.length} posts suivis, du plus récent au plus ancien.</CardDescription>
+            <CardDescription>{sort === "recent" ? `${posts.length} posts suivis, du plus récent au plus ancien.` : `${posts.length} posts ayant gagné des vues ${overview.label}, classés par vues gagnées.`}</CardDescription>
           </CardHeader>
           <CardContent className="px-0">
             <PostsTable posts={posts} showAccount={false} emptyLabel="Aucun post récupéré pour ce compte." />
