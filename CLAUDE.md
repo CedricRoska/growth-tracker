@@ -18,7 +18,7 @@ Premier client : Loucio (le fondateur et son associé). Langue de l'UI : frança
 - `src/lib/queries.ts` : agrégations du dashboard (overview, séries journalières, leaderboards comptes / créateurs, top posts). Filtres via searchParams (`days`, `platform`, `ownership`, `creator`).
 - `src/lib/health.ts` + `StaleBanner` (layout) : bandeau si aucun run réussi depuis 30 h ou dernier run en erreur. Le cron renvoie 500 en cas de problème (Vercel marque l exécution en échec) et `src/lib/notify.ts` envoie un email via Resend si `RESEND_API_KEY` / `ALERT_EMAIL` sont définis.
 - `src/actions/` : server actions (comptes, créateurs, auth, sync).
-- Pages dans `src/app/(app)/` : dashboard, accounts, accounts/[id], posts, creators.
+- Pages dans `src/app/(app)/` : dashboard, accounts, accounts/[id], posts (tableau d analyse `PostsAnalysisTable` : tri par colonne via searchParams `sort` / `dir`, base `basis` = gagné sur la période ou cumul, ratios likes / commentaires / partages / enregistrements sur vues au-delà de `MIN_VIEWS_FOR_RATES`), creators.
 
 ## Commandes
 - `npm run db:local` (Postgres embarqué, port 54329, données dans `.local/pg`) · `npm run dev` · `npm run build` · `npm run lint` · `npm run typecheck`

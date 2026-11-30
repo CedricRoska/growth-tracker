@@ -339,40 +339,115 @@ export type PostRow = {
   };
 };
 
-export type PostSort = "views" | "likes" | "engagement" | "recent";
+export type PostSort =
+  | "views"
+  | "likes"
+  | "comments"
+  | "shares"
+  | "saves"
+  | "likeRate"
+  | "commentRate"
+  | "shareRate"
+  | "saveRate"
+  | "engagement"
+  | "velocity"
+  | "recent";
+export const POST_SORTS: PostSort[] = ["views", "likes", "comments", "shares", "saves", "likeRate", "commentRate", "shareRate", "saveRate", "engagement", "velocity", "recent"];
+
+/** Base de calcul des colonnes : gagné sur la période, ou cumul depuis la publication. */
+export type PostBasis = "gained" | "total";
+
+/** En dessous de ce nombre de vues, les ratios ne veulent rien dire : on ne les affiche ni ne les trie. */
+export const MIN_VIEWS_FOR_RATES = 1000;
+
+export type PostRates = { like: number; comment: number; share: number; save: number; engagement: number };
+
+export function postMetrics(row: PostRow, basis: PostBasis): Metrics {
+  return basis === "gained" ? row.gained : { views: row.views, likes: row.likes, comments: row.comments, shares: row.shares, saves: row.saves };
+}
+
+/** Ratios par rapport aux vues ; null si pas assez de vues. */
+export function postRates(m: Metrics): PostRates | null {
+  if (m.views < MIN_VIEWS_FOR_RATES) return null;
+  return {
+    like: m.likes / m.views,
+    comment: m.comments / m.views,
+    share: m.shares / m.views,
+    save: m.saves / m.views,
+    engagement: (m.likes + m.comments + m.shares + m.saves) / m.views,
+  };
+}
+
+/** Vues cumulées par jour depuis la publication (au moins 1 jour). */
+export function postVelocity(row: PostRow, now = Date.now()): number {
+  const ageDays = Math.max(1, (now - row.publishedAt.getTime()) / DAY);
+  return row.views / ageDays;
+}
+
+function sortValue(row: PostRow, sort: PostSort, basis: PostBasis): number | null {
+  const m = postMetrics(row, basis);
+  const rates = postRates(m);
+  switch (sort) {
+    case "views":
+      return m.views;
+    case "likes":
+      return m.likes;
+    case "comments":
+      return m.comments;
+    case "shares":
+      return m.shares;
+    case "saves":
+      return m.saves;
+    case "likeRate":
+      return rates?.like ?? null;
+    case "commentRate":
+      return rates?.comment ?? null;
+    case "shareRate":
+      return rates?.share ?? null;
+    case "saveRate":
+      return rates?.save ?? null;
+    case "engagement":
+      return rates?.engagement ?? null;
+    case "velocity":
+      return postVelocity(row);
+    case "recent":
+      return row.publishedAt.getTime();
+  }
+}
+
+export type TopPostsOptions = {
+  limit?: number;
+  sort?: PostSort;
+  basis?: PostBasis;
+  dir?: "asc" | "desc";
+};
 
 /**
- * Posts classés par ce qu'ils ont gagné sur la période (sauf tri « récents » : date de
- * publication). Un post sans gain sur la période n'apparaît pas, sauf en tri « récents ».
+ * Posts des comptes filtrés, classés selon `sort` sur la base `basis` (gagné sur la période
+ * par défaut). Sur la base « gagné », seuls les posts ayant bougé sur la période apparaissent
+ * (sauf tri « récents ») ; les tris par ratio ignorent les posts sous MIN_VIEWS_FOR_RATES.
  */
-export async function getTopPosts(f: Filters, opts: { limit?: number; sort?: PostSort } = {}): Promise<PostRow[]> {
-  const { limit = 10, sort = "views" } = opts;
+export async function getTopPosts(f: Filters, opts: TopPostsOptions = {}): Promise<PostRow[]> {
+  const { limit = 10, sort = "views", basis = "gained", dir = "desc" } = opts;
   const { start, end: now } = boundsOf(f);
   const [loaded, posts] = await Promise.all([
     loadSegments(f, new Date(start.getTime() - DAY), start),
     prisma.post.findMany({
-      where: { account: accountWhere(f), ...(sort === "recent" ? {} : {}) },
+      where: { account: accountWhere(f) },
       include: { account: { select: { id: true, handle: true, platform: true, avatarUrl: true, ownership: true, creator: { select: { name: true } } } } },
     }),
   ]);
   const gainedBy = sumBy(loaded.segments, "postId", start.getTime(), now.getTime());
   const rows: PostRow[] = posts.map((p) => ({ ...p, gained: roundMetrics(gainedBy.get(p.id) ?? ZERO) }));
-  const er = (m: Metrics) => (m.views ? (m.likes + m.comments + m.shares + m.saves) / m.views : 0);
-  let sorted: PostRow[];
-  switch (sort) {
-    case "recent":
-      sorted = rows.sort((a, b) => b.publishedAt.getTime() - a.publishedAt.getTime());
-      break;
-    case "likes":
-      sorted = rows.filter((r) => r.gained.likes > 0).sort((a, b) => b.gained.likes - a.gained.likes);
-      break;
-    case "engagement":
-      sorted = rows.filter((r) => r.gained.views >= 1000).sort((a, b) => er(b.gained) - er(a.gained));
-      break;
-    default:
-      sorted = rows.filter((r) => r.gained.views > 0).sort((a, b) => b.gained.views - a.gained.views);
-  }
-  return sorted.slice(0, limit);
+  const keep = (r: PostRow) => sort === "recent" || basis === "total" || r.gained.views > 0;
+  const sign = dir === "asc" ? 1 : -1;
+  return rows
+    .filter(keep)
+    .map((r) => ({ r, v: sortValue(r, sort, basis) }))
+    .filter((x) => x.v != null)
+    .sort((a, b) => sign * ((a.v as number) - (b.v as number)))
+    .map((x) => x.r)
+    .slice(0, limit);
 }
 
 // ---------------------------------------------------------------------------

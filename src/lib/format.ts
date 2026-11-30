@@ -22,6 +22,11 @@ export function formatPercent(ratio: number): string {
   return new Intl.NumberFormat("fr-FR", { style: "percent", maximumFractionDigits: 1 }).format(ratio);
 }
 
+/** Ratio par rapport aux vues : 2 décimales sous 1 % (0,35 %), 1 au-delà (12,5 %). */
+export function formatRate(ratio: number): string {
+  return new Intl.NumberFormat("fr-FR", { style: "percent", maximumFractionDigits: ratio < 0.01 ? 2 : 1 }).format(ratio);
+}
+
 export function formatDate(
   d: Date | string | null | undefined,
   opts: Intl.DateTimeFormatOptions = { day: "2-digit", month: "short" },
